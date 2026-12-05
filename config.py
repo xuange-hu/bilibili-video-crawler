@@ -52,6 +52,7 @@ class Config:
             "cookie": "",
             "use_proxy": False,
             "proxy_url": "",
+            "use_wbi_sign": True,
         }
 
     def get(self, key: str, default: Any = None) -> Any:

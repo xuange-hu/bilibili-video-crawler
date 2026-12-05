@@ -33,6 +33,7 @@ DEFAULT_KEYS = {
     "cookie",
     "use_proxy",
     "proxy_url",
+    "use_wbi_sign",
 }
 
 

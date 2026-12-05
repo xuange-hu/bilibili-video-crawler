@@ -32,19 +32,24 @@ _SIGN_ANCHOR = "0e24ea3843b94925e359fbb078941b0109e5fda7dc6a51f2ede0ebfe125bc070
 
 # --------------------------------------------------------------------- 空密钥
 
-def test_sign_with_empty_keys_returns_params_unchanged():
+def test_sign_with_empty_keys_returns_params_with_wts_and_wrid():
     wb = WbiSign()  # 默认 img_key/sub_key 为空
     params = {"mid": 123, "name": "测试"}
     out = wb.sign(dict(params))
-    assert out == params
-    assert "wts" not in out
-    assert "w_rid" not in out
+    # 空密钥也注入 wts/w_rid，playurl 等 API 要求这两个参数存在
+    assert out["mid"] == 123
+    assert out["name"] == "测试"
+    assert "wts" in out
+    assert "w_rid" in out
+    assert out["w_rid"] == ""  # 空密钥时签名为空字符串
 
 
-def test_module_level_sign_with_empty_keys_is_noop():
+def test_module_level_sign_with_empty_keys_injects_wts_and_wrid():
     # 全局单例默认未初始化密钥
     out = wbi_sign.sign({"a": 1})
-    assert out == {"a": 1}
+    assert out["a"] == 1
+    assert "wts" in out
+    assert "w_rid" in out
 
 
 # ------------------------------------------------------------- mixin key 重排

@@ -71,16 +71,9 @@ class WbiSign:
         Returns:
             添加了签名的参数字典
         """
-        if not self.img_key or not self.sub_key:
-            return params
-        
-        # 添加时间戳
+        # 即使密钥为空也要注入 wts/w_rid，否则 playurl 等 API 会返回 -400
         params['wts'] = int(time.time())
-        
-        # 计算签名
-        w_rid = self._get_sign(params)
-        params['w_rid'] = w_rid
-        
+        params['w_rid'] = self._get_sign(params) if self.img_key and self.sub_key else ""
         return params
     
     @staticmethod

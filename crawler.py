@@ -269,6 +269,7 @@ class BilibiliCrawler:
                 'cover_url': video_data.get('pic', ''),
                 'up_name': video_data.get('owner', {}).get('name', ''),
                 'publish_time': video_data.get('pubdate', 0),
+                'pages': video_data.get('pages', []),
             }
             
             # 保存到数据库
@@ -299,10 +300,17 @@ class BilibiliCrawler:
             if not video_info:
                 raise Exception("无法获取视频信息")
             
+            # 获取 cid（分 P ID），playurl 必须带 cid
+            pages = video_info.get("pages", [])
+            if not pages:
+                raise Exception("视频无分 P 信息")
+            cid = pages[0].get("cid")
+
             # 获取播放信息
             playback_url = "https://api.bilibili.com/x/player/playurl"
             params = {
                 'bvid': bvid,
+                'cid': cid,
                 'qn': 80,  # 清晰度
                 'fnver': 0,
                 'fnval': 4048,  # 支持多种格式

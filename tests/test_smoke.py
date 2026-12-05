@@ -51,12 +51,16 @@ def test_mixin_key_is_deterministic_and_32_chars():
     assert len(a._get_mixin_key()) == 32
 
 
-def test_sign_without_keys_returns_params_unchanged():
+def test_sign_without_keys_injects_wts_and_wrid():
     from wbi_sign import WbiSign
 
     s = WbiSign()
     params = {"foo": "bar"}
-    assert s.sign(params) == {"foo": "bar"}
+    signed = s.sign(dict(params))
+    assert signed["foo"] == "bar"
+    assert "wts" in signed
+    assert "w_rid" in signed
+    assert signed["w_rid"] == ""
 
 
 def test_sign_with_keys_adds_wts_and_w_rid():
