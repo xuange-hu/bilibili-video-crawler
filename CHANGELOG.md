@@ -2,6 +2,22 @@
 
 本仓库遵循 [Keep a Changelog](https://keepachangelog.com/) 约定，版本号参考 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.0.0] - 2026-12-05
+
+### Added
+- **DASH 高清下载**：`dash.py` 解析 playurl 的 DASH 结构，分轨下载视频/音频，ffmpeg 自动合并为 mp4。
+- **断点续传**：`resume.py` 支持 HTTP Range 请求、.part/.meta 进度持久化、原子重命名。
+- **搜索视频**：`search.py` 支持关键词搜索与分页，返回标题/UP主/播放量/弹幕。
+- **CLI 完善**：`main.py` 支持 `--search`、`--batch`、`--download`、`--output`、`--init-config`。
+
+### Changed
+- 版本号从 0.3.0 升至 1.0.0（功能完整度达到可用水平）。
+- README 重写：功能清单表格、快速开始、96 测试徽章。
+
+### Tests
+- 新增 `test_dash.py`（5 例）、`test_resume.py`（4 例）、`test_search.py`（4 例）。
+- 测试总数 83 → **96 passed, 1 skipped**。
+
 ## [0.3.0] - 2026-10-15
 
 ### Quality

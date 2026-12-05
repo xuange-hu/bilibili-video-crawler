@@ -10,8 +10,11 @@ from config import Config
 from logger import Logger
 from database import Database
 from wbi_sign import wbi_sign
+from dash import download_dash, parse_dash_streams
+from resume import ResumeDownloader
+from search import search_videos as _search_videos
 
-__version__ = "0.3.0"
+__version__ = "1.0.0"
 
 
 class NonRetryableHTTPError(Exception):
@@ -80,6 +83,7 @@ class BilibiliCrawler:
         self.config.create_directories()
         self.session = self._create_session()
         self._init_wbi_sign()
+        self._resume = ResumeDownloader(self.session, self.logger)
     
     def _init_wbi_sign(self):
         """初始化 WBI 签名"""
@@ -324,7 +328,19 @@ class BilibiliCrawler:
                 self.db.save_download_record(bvid, status='failed', error_message=error_msg)
                 return False
             
-            # 获取下载链接
+            # 优先尝试 DASH（高清分离流）
+            dash_result = download_dash(
+                playback_data, video_info["title"], output_dir,
+                self.session, logger=self.logger,
+            )
+            if dash_result:
+                file_size = os.path.getsize(dash_result)
+                self.db.save_download_record(
+                    bvid, file_path=dash_result, file_size=file_size, status="success",
+                )
+                return True
+
+            # 回退到 durl（低清单文件）
             durl = playback_data.get('data', {}).get('durl', [])
             if not durl:
                 error_msg = "无法获取下载链接 - 视频可能有地域限制或需要特殊权限"
@@ -332,7 +348,7 @@ class BilibiliCrawler:
                 self.logger.debug(f"响应数据: {json.dumps(playback_data, ensure_ascii=False, indent=2)}")
                 self.db.save_download_record(bvid, status='failed', error_message=error_msg)
                 return False
-            
+
             # 准备下载
             file_name = f"{video_info['title']}.mp4"
             # 清理不合法的文件名字符
@@ -352,37 +368,11 @@ class BilibiliCrawler:
             self.logger.info(f"📍 保存路径: {file_path}")
             self.logger.info(f"🔗 下载地址: {video_url[:100]}...")
             
-            # 下载视频文件
-            download_headers = {
-                'User-Agent': self._get_random_user_agent(),
-                'Referer': f'https://www.bilibili.com/video/{bvid}/',
-                'Origin': 'https://www.bilibili.com',
-            }
-            
-            response = self.session.get(
-                video_url,
-                headers=download_headers,
-                timeout=30,
-                stream=True
+            # 下载视频文件（断点续传）
+            self._resume.download(
+                video_url, file_path,
+                referer=f"https://www.bilibili.com/video/{bvid}/",
             )
-            response.raise_for_status()
-            
-            total_size = int(response.headers.get('content-length', 0))
-            downloaded_size = 0
-            chunk_size = 1024 * 1024  # 1MB
-            
-            with open(file_path, 'wb') as f:
-                for chunk in response.iter_content(chunk_size=chunk_size):
-                    if chunk:
-                        f.write(chunk)
-                        downloaded_size += len(chunk)
-                        
-                        # 显示下载进度
-                        if total_size > 0:
-                            progress = (downloaded_size / total_size) * 100
-                            mb_downloaded = downloaded_size / (1024 * 1024)
-                            mb_total = total_size / (1024 * 1024)
-                            self.logger.info(f"⏳ 进度: {progress:.1f}% ({mb_downloaded:.1f}MB/{mb_total:.1f}MB)")
             
             # 保存下载记录
             file_size = os.path.getsize(file_path)
@@ -439,3 +429,7 @@ class BilibiliCrawler:
         self.logger.info(f"{'='*60}")
         
         return success_count, fail_count
+
+    def search_videos(self, keyword: str, page: int = 1, page_size: int = 20) -> List[Dict[str, Any]]:
+        """按关键词搜索视频（带 WBI 签名）。"""
+        return _search_videos(keyword, self.session, page=page, page_size=page_size, logger=self.logger)
