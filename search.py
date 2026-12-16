@@ -24,13 +24,38 @@ def search_videos(
         "page": page,
         "pagesize": page_size,
     }
-    resp = session.get(url, params=params, timeout=15)
-    data = resp.json()
 
-    if data.get("code") != 0:
-        if logger:
-            logger.error(f"搜索失败: {data.get('message', '未知错误')}")
-        return []
+    # 搜索 API 与 view/playurl 一样需要 WBI 签名；缺失会返回 -412/-352，
+    # 表现为「永远搜不到结果」。此前 search_videos 直接 session.get 绕过了
+    # crawler._make_request 的签名与重试逻辑，这里补齐。
+    try:
+        from wbi_sign import sign as _wbi_sign
+
+        params = _wbi_sign(dict(params))
+    except Exception:
+        pass
+
+    max_retries = 5
+    for attempt in range(max_retries):
+        resp = session.get(url, params=params, timeout=15)
+        try:
+            data = resp.json()
+        except ValueError:
+            if logger:
+                logger.error("搜索响应不是合法 JSON")
+            return []
+        if resp.status_code == 429 or data.get("code") == -412:
+            if attempt < max_retries - 1:
+                delay = random.uniform(2, 5) * (attempt + 0.5)
+                if logger:
+                    logger.info(f"搜索被限流，{delay:.1f}s 后重试...")
+                time.sleep(delay)
+                continue
+        if data.get("code") != 0:
+            if logger:
+                logger.error(f"搜索失败: {data.get('message', '未知错误')}")
+            return []
+        break
 
     results = data.get("data", {}).get("result", [])
     if not results:
