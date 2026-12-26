@@ -42,7 +42,17 @@ def _safe_filename(name: str) -> str:
     """清理文件名中的非法字符。"""
     for ch in '<>:"/\\|?*':
         name = name.replace(ch, "_")
-    return name.strip()
+    name = name.replace("\x00", "").strip().rstrip(".")
+    if not name or name in (".", ".."):
+        return "video"
+    return name
+
+
+def _content_length(resp) -> int:
+    try:
+        return max(0, int(resp.headers.get("content-length", 0)))
+    except (TypeError, ValueError):
+        return 0
 
 
 def download_track(
@@ -60,22 +70,27 @@ def download_track(
         "Origin": "https://www.bilibili.com",
     }
     resp = session.get(url, headers=headers, stream=True, timeout=30)
-    resp.raise_for_status()
+    try:
+        resp.raise_for_status()
 
-    total = int(resp.headers.get("content-length", 0))
-    downloaded = 0
-    with open(output_path, "wb") as f:
-        for chunk in resp.iter_content(chunk_size=chunk_size):
-            if chunk:
-                f.write(chunk)
-                downloaded += len(chunk)
-                if total and logger:
-                    pct = downloaded / total * 100
-                    logger.info(
-                        f"  下载中 {pct:.1f}% "
-                        f"({downloaded / 1024 / 1024:.1f}MB/{total / 1024 / 1024:.1f}MB)"
-                    )
-    return True
+        total = _content_length(resp)
+        downloaded = 0
+        with open(output_path, "wb") as f:
+            for chunk in resp.iter_content(chunk_size=chunk_size):
+                if chunk:
+                    f.write(chunk)
+                    downloaded += len(chunk)
+                    if total and logger:
+                        pct = downloaded / total * 100
+                        logger.info(
+                            f"  下载中 {pct:.1f}% "
+                            f"({downloaded / 1024 / 1024:.1f}MB/{total / 1024 / 1024:.1f}MB)"
+                        )
+        return True
+    finally:
+        close = getattr(resp, "close", None)
+        if callable(close):
+            close()
 
 
 def merge_tracks(video_path: str, audio_path: str, output_path: str, logger=None) -> bool:
@@ -132,8 +147,15 @@ def download_dash(
                      f"带宽 {video.get('bandwidth', 0) // 1000}kbps")
         logger.info(f"DASH 音频轨: 带宽 {audio.get('bandwidth', 0) // 1000}kbps")
 
-    download_track(video["baseUrl"], video_path, session, logger=logger)
-    download_track(audio["baseUrl"], audio_path, session, logger=logger)
+    video_url = video.get("baseUrl") or video.get("base_url") or ""
+    audio_url = audio.get("baseUrl") or audio.get("base_url") or ""
+    if not video_url or not audio_url:
+        if logger:
+            logger.warning("DASH 流缺少 baseUrl，回退到 durl 模式")
+        return None
+
+    download_track(video_url, video_path, session, logger=logger)
+    download_track(audio_url, audio_path, session, logger=logger)
 
     if merge_tracks(video_path, audio_path, output_path, logger=logger):
         if logger:

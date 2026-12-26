@@ -2,6 +2,24 @@
 
 本仓库遵循 [Keep a Changelog](https://keepachangelog.com/) 约定，版本号参考 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.0.1] - 2026-12-26
+
+### Security
+- `requirements.txt` 升级到当前稳定版并移除未使用的依赖：
+  `requests==2.31.0` → `2.34.2`（含 CVE-2024-35195、CVE-2024-47081 修复）、
+  `httpx==0.25.2` → `0.29.0`；删除代码中从未引用的 `BeautifulSoup4`、`click`、`python-dotenv`。
+
+### Fixed
+- DASH 下载：响应在 `finally` 中关闭，避免连接泄漏；`content-length` 非法时不再崩溃；
+  缺少 `baseUrl` 时回退 durl 模式而不是抛 KeyError；文件名清洗对空标题/`..`/结尾点号回退为 `video`。
+- 断点续传：服务端返回 416（Range 不可满足）时删除过期 `.part` 从头重下，而不是抛错卡死；
+  同样关闭响应并容错非法 `content-length`。
+- 批量下载：空行不再让 `[i/total]` 编号错位；durl 路径复用安全文件名并校验 `cid` 缺失。
+
+### Tests
+- 新增 4 例：`_safe_filename` 边界、DASH 缺少 `baseUrl`、416 重下、非法 `content-length`。
+- 测试总数 96 → **100 passed, 1 skipped**。
+
 ## [1.0.0] - 2026-12-05
 
 ### Added

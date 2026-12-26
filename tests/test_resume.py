@@ -76,3 +76,31 @@ def test_server_without_range_support_restarts(tmp_path):
     dl = ResumeDownloader(session)
     assert dl.download("http://x", str(out)) is True
     assert out.read_bytes() == b"new"
+
+
+def test_range_not_satisfiable_restarts_from_scratch(tmp_path):
+    out = tmp_path / "file.mp4"
+    part = tmp_path / "file.mp4.part"
+    part.write_bytes(b"stale-bytes")
+    session = mock.MagicMock()
+    session.headers = {"User-Agent": "test"}
+    session.get.side_effect = [
+        FakeResponse(b"", status=416),
+        FakeResponse(b"fresh-copy", status=200),
+    ]
+    dl = ResumeDownloader(session)
+    assert dl.download("http://x", str(out)) is True
+    assert out.read_bytes() == b"fresh-copy"
+    assert not part.exists()
+    second_headers = session.get.call_args_list[1].kwargs.get("headers", {})
+    assert "Range" not in second_headers
+
+
+def test_bad_content_length_header_is_ignored(tmp_path):
+    out = tmp_path / "file.mp4"
+    session = mock.MagicMock()
+    session.headers = {"User-Agent": "test"}
+    session.get.return_value = FakeResponse(b"data", headers={"content-length": "not-a-number"})
+    dl = ResumeDownloader(session)
+    assert dl.download("http://x", str(out)) is True
+    assert out.read_bytes() == b"data"

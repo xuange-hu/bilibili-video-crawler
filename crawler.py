@@ -10,11 +10,11 @@ from config import Config
 from logger import Logger
 from database import Database
 from wbi_sign import wbi_sign
-from dash import download_dash, parse_dash_streams
+from dash import download_dash, parse_dash_streams, _safe_filename
 from resume import ResumeDownloader
 from search import search_videos as _search_videos
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 
 class NonRetryableHTTPError(Exception):
@@ -305,6 +305,8 @@ class BilibiliCrawler:
             if not pages:
                 raise Exception("视频无分 P 信息")
             cid = pages[0].get("cid")
+            if not cid:
+                raise Exception("视频分 P 缺少 cid")
 
             # 获取播放信息
             playback_url = "https://api.bilibili.com/x/player/playurl"
@@ -358,12 +360,7 @@ class BilibiliCrawler:
                 return False
 
             # 准备下载
-            file_name = f"{video_info['title']}.mp4"
-            # 清理不合法的文件名字符
-            invalid_chars = ['<', '>', ':', '"', '/', '\\', '|', '?', '*']
-            for char in invalid_chars:
-                file_name = file_name.replace(char, '_')
-            
+            file_name = f"{_safe_filename(video_info['title'])}.mp4"
             file_path = os.path.join(output_dir, file_name)
             video_url = durl[0].get('url', '')
             
@@ -409,13 +406,10 @@ class BilibiliCrawler:
         
         success_count = 0
         fail_count = 0
-        total = len([b for b in bv_list if b.strip()])
+        items = [b.strip() for b in bv_list if b and b.strip()]
+        total = len(items)
         
-        for i, bvid in enumerate(bv_list, 1):
-            bvid = bvid.strip()
-            if not bvid:
-                continue
-            
+        for i, bvid in enumerate(items, 1):
             try:
                 self.logger.info(f"\n[{i}/{total}] 处理: {bvid}")
                 if self.download_video(bvid, output_dir):

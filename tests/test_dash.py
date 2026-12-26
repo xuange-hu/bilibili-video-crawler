@@ -52,6 +52,23 @@ def test_safe_filename_removes_illegal_chars():
     assert _safe_filename('a<b>c:d"e/f\\g|h?i*j') == "a_b_c_d_e_f_g_h_i_j"
 
 
+def test_safe_filename_never_returns_empty_or_dot_names():
+    assert _safe_filename("") == "video"
+    assert _safe_filename("..") == "video"
+    assert _safe_filename("   ") == "video"
+    assert _safe_filename("title.") == "title"
+
+
 def test_download_dash_no_dash_returns_none(tmp_path):
     result = download_dash({"data": {}}, "test", str(tmp_path), session=mock.MagicMock())
     assert result is None
+
+
+def test_download_dash_missing_base_url_returns_none(tmp_path):
+    data = {"data": {"dash": {
+        "video": [{"bandwidth": 1000}],
+        "audio": [{"baseUrl": "http://a1", "bandwidth": 128}],
+    }}}
+    session = mock.MagicMock()
+    assert download_dash(data, "test", str(tmp_path), session=session) is None
+    session.get.assert_not_called()

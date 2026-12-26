@@ -16,6 +16,19 @@ from pathlib import Path
 from typing import Optional
 
 
+def _content_length(resp) -> int:
+    try:
+        return max(0, int(resp.headers.get("content-length", 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _close(resp) -> None:
+    close = getattr(resp, "close", None)
+    if callable(close):
+        close()
+
+
 class ResumeDownloader:
     """带断点续传的文件下载器"""
 
@@ -63,32 +76,48 @@ class ResumeDownloader:
                 self.logger.info(f"断点续传: 从 {downloaded / 1024 / 1024:.1f}MB 处继续")
 
         resp = self.session.get(url, headers=headers, stream=True, timeout=30)
-        resp.raise_for_status()
-
-        # 服务器不支持 Range 时从头下载
-        if downloaded and resp.status_code != 206:
+        if downloaded and resp.status_code == 416:
+            # .part 已不小于远端文件（或 Range 失效）：丢掉重下，而不是抛错卡死
+            _close(resp)
+            try:
+                part.unlink()
+            except OSError:
+                pass
             downloaded = 0
+            headers.pop("Range", None)
             if self.logger:
-                self.logger.warning("服务器不支持断点续传，重新下载")
+                self.logger.warning("断点文件与远端不一致(416)，从头重新下载")
+            resp = self.session.get(url, headers=headers, stream=True, timeout=30)
 
-        total = int(resp.headers.get("content-length", 0)) + downloaded
-        mode = "ab" if downloaded else "wb"
-        start = time.monotonic()
+        try:
+            resp.raise_for_status()
 
-        with open(part, mode) as f:
-            for chunk in resp.iter_content(chunk_size=chunk_size):
-                if chunk:
-                    f.write(chunk)
-                    downloaded += len(chunk)
-                    if self.logger and total:
-                        pct = downloaded / total * 100
-                        elapsed = time.monotonic() - start
-                        speed = downloaded / elapsed / 1024 if elapsed > 0 else 0
-                        self.logger.info(
-                            f"  {pct:.1f}% "
-                            f"({downloaded / 1024 / 1024:.1f}MB/{total / 1024 / 1024:.1f}MB) "
-                            f"{speed:.0f}KB/s"
-                        )
+            # 服务器不支持 Range 时从头下载
+            if downloaded and resp.status_code != 206:
+                downloaded = 0
+                if self.logger:
+                    self.logger.warning("服务器不支持断点续传，重新下载")
+
+            total = _content_length(resp) + downloaded
+            mode = "ab" if downloaded else "wb"
+            start = time.monotonic()
+
+            with open(part, mode) as f:
+                for chunk in resp.iter_content(chunk_size=chunk_size):
+                    if chunk:
+                        f.write(chunk)
+                        downloaded += len(chunk)
+                        if self.logger and total:
+                            pct = downloaded / total * 100
+                            elapsed = time.monotonic() - start
+                            speed = downloaded / elapsed / 1024 if elapsed > 0 else 0
+                            self.logger.info(
+                                f"  {pct:.1f}% "
+                                f"({downloaded / 1024 / 1024:.1f}MB/{total / 1024 / 1024:.1f}MB) "
+                                f"{speed:.0f}KB/s"
+                            )
+        finally:
+            _close(resp)
 
         # 写入元数据并原子重命名
         meta.write_text(
